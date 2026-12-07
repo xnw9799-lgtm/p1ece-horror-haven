@@ -81,7 +81,7 @@ $('#start-camera').onclick=async()=>{const btn=$('#start-camera');btn.disabled=t
  }catch(e){stopCamera();status(e.name==='NotAllowedError'?'摄像头权限未获允许，请在地址栏设置中允许。':e.message||'摄像头启动失败，可用鼠标继续。')}};
 function processHand(r,now,ms){const control=selectControlHand(r,now),lm=control?.lm;if(!lm){if(now-handSeenAt>450){if(held&&source==='hand')release();lastHand=false;hoverPiece=null;heroFistAt=0;$('#selection-tracking').textContent='SHOW ONE CONTROL HAND';$('#hand-cursor').style.display='none';$('#tracking').textContent='◌ SHOW YOUR HAND';status('尚未识别到手：请将整只手放入右下角画面，保持光线充足。');pieces.forEach(p=>p.el.classList.remove('hovered'))}return}
  handSeenAt=now;if(!heroSelected){processHeroHand(lm,control.gesture,now);return}const w=board.clientWidth,h=board.clientHeight;
- 
+ // Map the central 80% of the camera to the whole board, making edges reachable.
  const x=Math.max(0,Math.min(w,((1-lm[8].x)-.1)/.8*w)),y=Math.max(0,Math.min(h,(lm[8].y-.1)/.8*h));
  const aspect=inferCanvas.width/inferCanvas.height;
  const distance=(a,b)=>Math.hypot((a.x-b.x)*aspect,a.y-b.y);
@@ -94,7 +94,7 @@ function processHand(r,now,ms){const control=selectControlHand(r,now),lm=control
  for(const p of pieces)p.el.classList.toggle('hovered',p===nearest||p===held);
  if(pinch&&!held&&!complete&&(nearest||hoverPiece)&&source!=='pointer'){grabPiece(nearest||hoverPiece,'hand');held.handOffsetX=held.x-x;held.handOffsetY=held.y-y;releaseFrames=0;tone(held.i)}
  if(held&&source==='hand'){
-
+  // Keep the grab offset and freeze the last pinched position on release.
   if(pinch){move(x+held.handOffsetX,y+held.handOffsetY);releaseFrames=0;const s=slots[held.i];s.el.classList.toggle('target-near',Math.hypot(held.x-s.x,held.y-s.y)<Math.max(22,held.w*.32))}
   else if(++releaseFrames>=2){slots[held.i].el.classList.remove('target-near');release();hoverPiece=null;releaseFrames=0}
  }
@@ -105,7 +105,7 @@ function processHand(r,now,ms){const control=selectControlHand(r,now),lm=control
 function track(now=performance.now()){if(!stream)return;try{const video=$('#video');if(video.readyState>=2&&video.currentTime!==lastTime&&now-inferAt>=(delegateUsed==='GPU'?45:65)){inferAt=now;lastTime=video.currentTime;inferContext.drawImage(video,0,0,320,240);const start=performance.now();const r=recognizer.recognizeForVideo(inferCanvas,start);processHand(r,start,performance.now()-start)}raf=requestAnimationFrame(track)}catch(e){console.error(e);stopCamera();status('手势识别中断：'+e.message+'。请重新开启摄像头。')}}
 window.addEventListener('pagehide',stopCamera);
 
-
+// Slow patrol and pre-announced attacks. Cooldowns use elapsed visible game time.
 const defense={enabled:true,visible:false,time:0,lastFrame:0,frame:0,lastScan:0,firstMove:0,readyAt:0,warning:null,effect:null,noticeUntil:0};
 const droneCanvas=$('#drone-effects'),droneCtx=droneCanvas.getContext('2d');
 const droneIcons=[0,1].map(i=>{const e=document.createElement('div');e.className='drone';e.innerHTML='<svg viewBox="0 0 80 36"><g fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="15" cy="9" rx="12" ry="4"/><ellipse cx="65" cy="9" rx="12" ry="4"/><path d="m15 11 18 9h14l18-9M30 15h20l5 10-15 6-15-6Z"/></g><circle cx="40" cy="23" r="3" fill="#ff4266"/></svg>';$('#drone-layer').append(e);return e});
@@ -139,14 +139,3 @@ function paintDefense(now){const w=droneCanvas.width,h=droneCanvas.height;droneC
 function defenseFrame(t){if(!defense.visible){defense.frame=0;return}const dt=defense.lastFrame?Math.min(80,t-defense.lastFrame):0;defense.lastFrame=t;if(heroSelected&&!complete&&!document.hidden)defense.time+=dt;updateThreat(defense.time);paintDefense(defense.time);const remaining=Math.max(0,defense.readyAt-defense.time);$('#ability-state').textContent=remaining?'冷却 '+Math.ceil(remaining/1000)+'s':'READY';$('#ability-bar').style.width=(1-remaining/9000)*100+'%';if(defense.noticeUntil&&defense.time>defense.noticeUntil&&!defense.warning){hideAlert();defense.noticeUntil=0}defense.frame=requestAnimationFrame(defenseFrame)}
 new IntersectionObserver(entries=>{defense.visible=entries[0].isIntersecting;defense.lastFrame=0;if(defense.visible&&!defense.frame)defense.frame=requestAnimationFrame(defenseFrame);else if(!defense.visible){cancelAnimationFrame(defense.frame);defense.frame=0}}).observe(board);
 let hintTimer;$('#puzzle-hint').onclick=()=>{$('#puzzle-ghost').classList.add('hint-visible');$('#puzzle-hint').disabled=true;clearTimeout(hintTimer);hintTimer=setTimeout(()=>{$('#puzzle-ghost').classList.remove('hint-visible');$('#puzzle-hint').disabled=false},2400)};
-
-// Ambient particles inspired by the supplied digital-art references.
-const field=document.querySelector('#hero-field'),fc=field.getContext('2d');let fieldW=0,fieldH=0,fieldRAF=0;
-function resizeField(){fieldW=field.clientWidth;fieldH=field.clientHeight;const d=Math.min(devicePixelRatio||1,2);field.width=fieldW*d;field.height=fieldH*d;fc.setTransform(d,0,0,d,0,0)}
-new ResizeObserver(resizeField).observe(field);resizeField();
-const stars=Array.from({length:1700},()=>({a:Math.random()*Math.PI*2,r:.45+Math.random()*.55,z:Math.random(),phase:Math.random()*6.28}));
-function drawField(t=0){fc.clearRect(0,0,fieldW,fieldH);const time=reduced?0:t*.00012;for(const p of stars){const a=p.a+time*(.1+p.z*.15),radius=p.r*Math.min(fieldW*.43,fieldH*.55),x=fieldW*.5+Math.cos(a)*radius,y=fieldH*.46+Math.sin(a)*radius*.67+Math.sin(time+p.phase)*8;fc.globalAlpha=.32+p.z*.65;fc.fillStyle=p.z>.9?'#ff8792':p.z>.6?'#e82a48':'#a95265';const size=p.z>.94?2.2:1.2;fc.fillRect(x,y,size,size)}fc.globalAlpha=1;if(!reduced)fieldRAF=requestAnimationFrame(drawField)}
-const fieldObserver=new IntersectionObserver(entries=>{if(entries[0].isIntersecting){if(!fieldRAF)fieldRAF=requestAnimationFrame(drawField)}else{cancelAnimationFrame(fieldRAF);fieldRAF=0}});fieldObserver.observe(field);
-
-// Layered section particles; only animate visible sections to spare tracking time.
-for(const surface of document.querySelectorAll('.ambient-field')){const c=surface.getContext('2d');let w=0,h=0,visible=false,id=0;const points=Array.from({length:260},()=>({x:Math.random(),y:Math.random(),z:Math.random(),p:Math.random()*6.28}));function size(){w=surface.clientWidth;h=surface.clientHeight;surface.width=w;surface.height=h}new ResizeObserver(size).observe(surface);size();function render(t){c.clearRect(0,0,w,h);for(const p of points){const x=(p.x*w+Math.sin(t*.0002+p.p)*18),y=(p.y*h+t*.005*(.3+p.z))%h;c.globalAlpha=.2+p.z*.65;c.fillStyle=p.z>.8?'#ff718d':p.z>.5?'#dd3158':'#8271ca';c.fillRect(x,y,p.z> .92?2.5:1.3,p.z>.92?2.5:1.3)}c.globalAlpha=1;if(visible&&!reduced)id=requestAnimationFrame(render);else id=0}new IntersectionObserver(e=>{visible=e[0].isIntersecting;if(visible&&!id)id=requestAnimationFrame(render);if(!visible){cancelAnimationFrame(id);id=0}}).observe(surface)}
